@@ -283,7 +283,7 @@ local Library = {
     -- notification --
     Notify = nil;
     NotifySide = "Left";
-    ShowCustomCursor = true;
+    ShowCustomCursor = false;
     ShowToggleFrameInKeybinds = true;
     NotifyOnError = false; -- true = Library:Notify for SafeCallback (still warns in the developer console)
 
@@ -1170,7 +1170,7 @@ local Templates = { -- TO-DO: do it for missing elements.
         TabPadding = 1,
         MenuFadeTime = 0.2,
         NotifySide = "Left",
-        ShowCustomCursor = true,
+        ShowCustomCursor = false,
         UnlockMouseWhileOpen = true,
         Center = false
     },
@@ -6732,9 +6732,9 @@ function Library:CreateWindow(...)
         Position = UDim2.fromScale(0, 0);
         Size = UDim2.fromScale(1, 1);
         ScaleType = Enum.ScaleType.Stretch;
-        ZIndex = 2;
+        ZIndex = 1;
         BackgroundTransparency = 1;
-        ImageTransparency = 0.75;
+        ImageTransparency = 0.72;
         Parent = TabContainer;
         Visible = false;
     })
@@ -6756,10 +6756,14 @@ function Library:CreateWindow(...)
         if NewImage == nil or NewImage == "" or NewImage == false then
             BackgroundImage.Visible = false
             BackgroundImage.Image = ""
+            local outerBg = Outer:FindFirstChild("LPOuterBG")
+            if outerBg then outerBg.Visible = false end
             return
         end
         if tonumber(NewImage) then
             NewImage = "rbxassetid://" .. tostring(NewImage)
+        elseif type(NewImage) == "string" and not NewImage:find("rbxasset") and NewImage:match("^%d+$") then
+            NewImage = "rbxassetid://" .. NewImage
         end
         assert(typeof(NewImage) == "string", "Image must be a string.")
 
@@ -6778,13 +6782,28 @@ function Library:CreateWindow(...)
         BackgroundImage.Image = url
         BackgroundImage.ImageRectOffset = rectOff
         BackgroundImage.ImageRectSize = rectSize
-        BackgroundImage.ImageTransparency = Opts.Transparency ~= nil and Opts.Transparency or 0.75
+        BackgroundImage.ImageTransparency = Opts.Transparency ~= nil and Opts.Transparency or 0.72
         BackgroundImage.ScaleType = Opts.ScaleType or Enum.ScaleType.Stretch
         if Opts.TileSize then
             BackgroundImage.ScaleType = Enum.ScaleType.Tile
             BackgroundImage.TileSize = Opts.TileSize
         end
         BackgroundImage.Visible = true
+
+        -- also stamp on Outer so it shows behind chrome
+        local outerBg = Outer:FindFirstChild("LPOuterBG")
+        if not outerBg then
+            outerBg = Instance.new("ImageLabel")
+            outerBg.Name = "LPOuterBG"
+            outerBg.BackgroundTransparency = 1
+            outerBg.Size = UDim2.fromScale(1, 1)
+            outerBg.ZIndex = 0
+            outerBg.ScaleType = Enum.ScaleType.Stretch
+            outerBg.Parent = Outer
+        end
+        outerBg.Image = url
+        outerBg.ImageTransparency = BackgroundImage.ImageTransparency
+        outerBg.Visible = true
     end
 
     function Window:SetBackgroundTransparency(t)
@@ -8152,15 +8171,18 @@ end
         end
     end))
 
-    -- Logo toggle (replaces Toggle UI + Lock UI). Works on all platforms.
+    -- Logo toggle (replaces Toggle UI + Lock UI). Rounded box, all platforms.
     do
         local LogoCfg = type(WindowInfo.LogoToggle) == "table" and WindowInfo.LogoToggle or {}
-        local LogoSize = LogoCfg.Size or 44
+        local LogoSize = LogoCfg.Size or 52
         local LogoPos = LogoCfg.Position or UDim2.new(0.008, 0, 0.018, 0)
         local LogoImage = LogoCfg.Image or WindowInfo.Logo or ""
+        local CornerPx = LogoCfg.Corner or 12
 
         local LogoOuter = Library:Create("Frame", {
-            BackgroundTransparency = 1;
+            BackgroundColor3 = Library.MainColor;
+            BackgroundTransparency = 0.08;
+            BorderSizePixel = 0;
             Position = LogoPos;
             Size = UDim2.fromOffset(LogoSize, LogoSize);
             ZIndex = 200;
@@ -8168,51 +8190,59 @@ end
             Parent = ScreenGui;
             Name = "LogoToggle";
         })
+        Library:AddToRegistry(LogoOuter, { BackgroundColor3 = "MainColor" })
 
         local LogoStroke = Library:Create("UIStroke", {
             Color = Library.AccentColor;
-            Thickness = 1.5;
-            Transparency = 0.25;
+            Thickness = 2;
+            Transparency = 0.15;
             Parent = LogoOuter;
         })
         pcall(function()
             Library:AddToRegistry(LogoStroke, { Color = "AccentColor" })
         end)
 
-        local LogoCorner = Library:Create("UICorner", {
-            CornerRadius = UDim.new(1, 0);
+        Library:Create("UICorner", {
+            CornerRadius = UDim.new(0, CornerPx);
             Parent = LogoOuter;
         })
 
         local LogoBtn = Library:Create("ImageButton", {
-            BackgroundColor3 = Library.MainColor;
-            BackgroundTransparency = 0.15;
+            BackgroundTransparency = 1;
             BorderSizePixel = 0;
-            Size = UDim2.fromScale(1, 1);
+            Size = UDim2.new(1, -8, 1, -8);
+            Position = UDim2.fromOffset(4, 4);
             Image = "";
             ScaleType = Enum.ScaleType.Fit;
             ZIndex = 201;
             Parent = LogoOuter;
         })
-        Library:Create("UICorner", { CornerRadius = UDim.new(1, 0); Parent = LogoBtn })
-        Library:AddToRegistry(LogoBtn, { BackgroundColor3 = "MainColor" })
+        Library:Create("UICorner", {
+            CornerRadius = UDim.new(0, math.max(CornerPx - 2, 4));
+            Parent = LogoBtn;
+        })
 
         local function ApplyLogoImage(img)
             if not img or img == "" then
                 LogoBtn.Image = ""
-                -- text fallback circle with L
                 return
             end
             if tonumber(img) then
                 img = "rbxassetid://" .. tostring(img)
+            elseif type(img) == "string" and not img:find("rbxasset") and img:match("^%d+$") then
+                img = "rbxassetid://" .. img
             end
+            -- always set raw image first (works for rbxassetid://)
+            LogoBtn.Image = img
+            LogoBtn.ImageRectOffset = Vector2.zero
+            LogoBtn.ImageRectSize = Vector2.zero
             local ok, Icon = pcall(function() return Library:GetCustomIcon(img) end)
             if ok and Icon and Icon.Url then
                 LogoBtn.Image = Icon.Url
-                LogoBtn.ImageRectOffset = Icon.ImageRectOffset or Vector2.zero
-                LogoBtn.ImageRectSize = Icon.ImageRectSize or Vector2.zero
-            else
-                LogoBtn.Image = img
+                if Icon.ImageRectOffset then LogoBtn.ImageRectOffset = Icon.ImageRectOffset end
+                if Icon.ImageRectSize and Icon.ImageRectSize.X > 0 then
+                    LogoBtn.ImageRectSize = Icon.ImageRectSize
+                end
             end
         end
         ApplyLogoImage(LogoImage)
@@ -8237,10 +8267,16 @@ end
             if Opts.StrokeTransparency ~= nil then
                 LogoStroke.Transparency = Opts.StrokeTransparency
             end
+            if Opts.Corner ~= nil then
+                for _, ch in ipairs(LogoOuter:GetChildren()) do
+                    if ch:IsA("UICorner") then
+                        ch.CornerRadius = UDim.new(0, Opts.Corner)
+                    end
+                end
+            end
         end
 
         Window._LogoToggle = LogoOuter
-        -- Always show logo toggle (mobile + desktop) — no separate Lock UI
         if LogoCfg.Visible == false then
             LogoOuter.Visible = false
         end
